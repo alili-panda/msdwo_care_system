@@ -10,7 +10,7 @@
     <main class="flex-1 min-w-0">
 
         <!-- HEADER -->
-        <header class="bg-white border-b border-slate-200 px-8 py-5 flex justify-between items-center">
+        <header class="bg-white border-b border-slate-200 px-4 md:px-8 py-5 flex flex-wrap justify-between items-center gap-y-4">
 
             <div>
                 <h2 class="text-xl font-bold text-slate-800">
@@ -46,7 +46,7 @@
             </div>
         </header>
 
-        <div class="p-8">
+        <div class="p-4 md:p-8">
 
             <!-- WELCOME -->
             <div class="mb-8">

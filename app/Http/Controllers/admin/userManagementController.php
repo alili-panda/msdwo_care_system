@@ -6,16 +6,19 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 
 class userManagementController extends Controller
 {
     //
 
 
-    private const ROLES = ['admin', 'social_worker', 'client'];
+    private const STAFF_ROLES = ['admin', 'social_worker'];
+
+    private const ROLES = [...self::STAFF_ROLES, 'client'];
 
     
-     public function index(Request $request)
+     public function index(Request $request): \Illuminate\View\View
     {
 
   
@@ -32,10 +35,9 @@ class userManagementController extends Controller
             });
         }
 
-        if ($request->filled('role') &&
-            in_array($request->role, self::ROLES, true)) {
-            $query->where('role', $request->role);
-        }
+        $requestedRole = $request->query('role');
+        $activeRole = in_array($requestedRole, self::ROLES, true) ? $requestedRole : 'client';
+        $query->where('role', $activeRole);
 
         $users = $query->latest()->paginate(10)->withQueryString();
 
@@ -47,6 +49,7 @@ class userManagementController extends Controller
 
             return view('admin.userManagement', compact(
             'users',
+            'activeRole',
             'totalAdmins',
             'totalWorkers',
             'totalClients'
@@ -75,8 +78,10 @@ class userManagementController extends Controller
             ->with('success', 'User created successfully.');
     }
 
-    public function update(Request $request, User $user)
+    public function update(Request $request, User $user): RedirectResponse
     {
+        $isClient = $user->role === 'client';
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => [
@@ -85,15 +90,15 @@ class userManagementController extends Controller
                 'max:255',
                 Rule::unique('users', 'email')->ignore($user->id),
             ],
-            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
-            'role' => ['required', Rule::in(self::ROLES)],
+            'password' => [Rule::excludeIf($isClient), 'nullable', 'string', 'min:8', 'confirmed'],
+            'role' => [Rule::excludeIf($isClient), 'required', Rule::in(self::STAFF_ROLES)],
         ]);
 
         $user->name = $validated['name'];
         $user->email = $validated['email'];
-        $user->role = $validated['role'];
+        $user->role = $validated['role'] ?? $user->role;
 
-        if (!empty($validated['password'])) {
+        if (! empty($validated['password'])) {
             $user->password = $validated['password'];
         }
 

@@ -10,7 +10,7 @@
     <main class="flex-1 min-w-0">
 
         <!-- HEADER -->
-        <header class="bg-white border-b border-slate-200 px-8 py-5 flex justify-between items-center">
+        <header class="bg-white border-b border-slate-200 px-4 md:px-8 py-5 flex flex-wrap justify-between items-center gap-y-4">
 
             <div>
                 <h2 class="text-xl font-bold text-slate-800">
@@ -21,7 +21,7 @@
                 </p>
             </div>
 
-            <div class="flex items-center gap-4">
+            <div class="flex flex-wrap items-center gap-3 md:gap-4">
 
                 <a href="{{ route('social-worker.cases.create') }}" class="px-4 py-2 rounded-lg bg-blue-700 text-white font-semibold">+ Add Case</a>
                 <div class="text-right">
@@ -47,7 +47,7 @@
             </div>
         </header>
 
-        <div class="p-8">
+        <div class="p-4 md:p-8">
 
             <!-- WELCOME -->
             <div class="mb-8">
@@ -79,7 +79,34 @@
                     </div>
 
                     @if(session('success'))<p class="p-4 text-green-800" role="status">{{ session('success') }}</p>@endif
-                    <div class="overflow-x-auto"><table class="w-full text-sm text-left">
+                    <ul class="space-y-3 p-4 lg:hidden">
+                        @forelse($cases as $case)
+                            <li class="rounded-lg border border-slate-200 p-4">
+                                <div class="flex flex-wrap items-start justify-between gap-2">
+                                    <h4 class="min-w-0 wrap-anywhere font-semibold text-slate-800">{{ $case->case_number }}</h4>
+                                    <x-case-status-badge :status="$case->status" />
+                                </div>
+                                <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+                                    <div class="min-w-0">
+                                        <dt class="text-slate-500">Client</dt>
+                                        <dd class="wrap-anywhere text-slate-800">{{ trim($case->given_name.' '.$case->last_name) ?: '—' }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt class="text-slate-500">Date admitted</dt>
+                                        <dd class="text-slate-800">{{ $case->referred_admitted_date ?? '—' }}</dd>
+                                    </div>
+                                </dl>
+                                <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-sm font-semibold text-blue-800">
+                                    <a href="{{ route('social-worker.cases.edit', $case->id) }}" class="rounded-lg bg-blue-100 px-3 py-2">Edit</a>
+                                    <a href="{{ route('social-worker.cases.edit', $case->id) }}#case-problem_presented" class="underline">Assessment</a>
+                                    <a href="{{ route('social-worker.cases.edit', $case->id) }}#client-documents" class="underline">Documents</a>
+                                </div>
+                            </li>
+                        @empty
+                            <li class="py-6 text-center text-sm text-slate-500">No cases yet. Select Add Case to create one.</li>
+                        @endforelse
+                    </ul>
+                    <div class="hidden overflow-x-auto lg:block"><table class="w-full text-sm text-left">
                       <thead><tr><th class="p-4">Case number</th><th class="p-4">Client</th><th class="p-4">Date admitted</th><th class="p-4">Status</th><th class="p-4">Actions</th></tr></thead>
                       <tbody>@forelse($cases as $case)
                         <tr class="border-t"><td class="p-4">{{ $case->case_number }}</td><td class="p-4">{{ $case->given_name }} {{ $case->last_name }}</td><td class="p-4">{{ $case->referred_admitted_date ?? '—' }}</td>

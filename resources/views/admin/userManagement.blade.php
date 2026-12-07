@@ -228,13 +228,10 @@
                 {{-- Role tabs use server-side filtering, including paginated records. --}}
                 @php
                     $roleTabs = [
-                        '' => 'All Users',
+                        'client' => 'Client Users',
                         'admin' => 'Administrators',
                         'social_worker' => 'MSWDO Workers',
-                        'client' => 'Client Users',
                     ];
-                    $activeRole = array_key_exists(request('role', ''), $roleTabs)
-                        ? request('role', '') : '';
                 @endphp
                 <nav aria-label="User categories" class="flex flex-wrap gap-2 mb-6 border-b border-slate-200 pb-4">
                     @foreach($roleTabs as $roleValue => $roleLabel)
@@ -271,7 +268,7 @@
                                 Search
                             </button>
 
-                            <a href="{{ route('admin.userManagement', $activeRole !== '' ? ['role' => $activeRole] : []) }}"
+                            <a href="{{ route('admin.userManagement', ['role' => $activeRole]) }}"
                                 class="border border-slate-300 rounded-lg px-4 py-2 text-center hover:bg-slate-50">
                                 Reset
                             </a>
@@ -336,9 +333,11 @@
                                                                 <h3 class="font-bold text-lg">
                                                                     Edit User #{{ $user->id }}
                                                                 </h3>
-                                                                <span class="text-sm text-slate-500">
-                                                                    Close by selecting Edit again
-                                                                </span>
+                                                                <button type="button"
+                                                                    class="text-sm text-slate-600 hover:text-slate-900"
+                                                                    onclick="const details = this.closest('details'); details.open = false; details.querySelector('summary').focus();">
+                                                                    Close
+                                                                </button>
                                                             </div>
 
                                                             <form method="POST"
@@ -361,6 +360,7 @@
                                                                         class="w-full border border-slate-300 rounded-lg px-3 py-2">
                                                                 </div>
 
+                                                                @if($user->role !== 'client')
                                                                 <div>
                                                                     <label class="block text-sm font-medium mb-1">Role</label>
                                                                     <select name="role" required
@@ -368,11 +368,8 @@
                                                                         <option value="admin" @selected($user->role === 'admin')>
                                                                             Administrator
                                                                         </option>
-                                                                        <option value="worker" @selected($user->role === 'worker')>
+                                                                        <option value="social_worker" @selected($user->role === 'social_worker')>
                                                                             MSWDO Worker
-                                                                        </option>
-                                                                        <option value="client" @selected($user->role === 'client')>
-                                                                            Client User
                                                                         </option>
                                                                     </select>
                                                                 </div>
@@ -392,6 +389,7 @@
                                                                     <input type="password" name="password_confirmation"
                                                                         class="w-full border border-slate-300 rounded-lg px-3 py-2">
                                                                 </div>
+                                                                @endif
 
                                                                 <button type="submit"
                                                                     class="w-full bg-blue-600 text-white rounded-lg py-2 hover:bg-blue-700">

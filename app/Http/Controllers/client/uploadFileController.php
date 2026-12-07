@@ -29,7 +29,12 @@ class uploadFileController extends Controller
                 ->map(fn (string $path) => basename($path));
         }
 
-        return response()->view('client.uploadFile', compact('cases'))
+        $documentRequests = DB::table('case_document_requests as r')
+            ->join('vawc_intakes as i', 'i.id', '=', 'r.vawc_intake_id')
+            ->where('i.client_user_id', $client->id)->where('r.client_user_id', $client->id)
+            ->latest('r.id')->get(['r.id', 'r.vawc_intake_id', 'r.title', 'r.instructions', 'r.submitted_document', 'i.case_number']);
+
+        return response()->view('client.uploadFile', compact('cases', 'documentRequests'))
             ->header('Cache-Control', 'no-store, private');
     }
 
@@ -53,6 +58,7 @@ class uploadFileController extends Controller
 
         $data = $request->validate([
             'case_id' => ['required', 'integer'],
+            'document_request_id' => ['nullable', 'integer'],
             'document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ], [
             'document.max' => 'Choose a file no larger than 10 MB.',
@@ -67,6 +73,39 @@ class uploadFileController extends Controller
         $originalName = pathinfo($document->getClientOriginalName(), PATHINFO_FILENAME);
         $safeName = Str::limit(Str::slug($originalName), 100, '') ?: 'document';
         $filename = Str::uuid().'_'.$safeName.'.'.$document->extension();
+
+        if (isset($data['document_request_id'])) {
+            $path = null;
+            try {
+                DB::transaction(function () use ($case, $client, $data, $document, $filename, &$path): void {
+                    DB::table('vawc_intakes')->where('id', $case->id)
+                        ->where('client_user_id', $client->id)->lockForUpdate()->firstOrFail();
+                    $submission = DB::table('case_document_requests')->where('id', $data['document_request_id'])
+                        ->where('vawc_intake_id', $case->id)->where('client_user_id', $client->id)
+                        ->lockForUpdate()->firstOrFail();
+                    if ($submission->submitted_document !== null) {
+                        throw ValidationException::withMessages(['document' => 'A file has already been submitted for this request.']);
+                    }
+
+                    $path = $document->storeAs("vawc/client-document-requests/{$submission->id}", $filename, 'local');
+                    if ($path === false) {
+                        throw ValidationException::withMessages(['document' => 'The document could not be saved. Please try again.']);
+                    }
+
+                    DB::table('case_document_requests')->where('id', $submission->id)
+                        ->update(['submitted_document' => $filename, 'updated_at' => now()]);
+                });
+            } catch (\Throwable $exception) {
+                if (is_string($path)) {
+                    Storage::disk('local')->delete($path);
+                }
+
+                throw $exception;
+            }
+
+            return redirect()->route('client.uploadFile')->withFragment('document-requests')
+                ->with('success', 'Requested document submitted successfully.');
+        }
 
         $path = $document->storeAs("vawc/client-documents/{$case->id}", $filename, 'local');
 

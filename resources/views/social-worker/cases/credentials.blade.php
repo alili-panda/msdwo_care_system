@@ -13,7 +13,7 @@
     #client-credentials::backdrop { background: rgb(15 23 42 / .6); }
 
     @media print {
-        #my-cases-page, #client-credentials .no-print { display: none !important; }
+        #my-cases-page, #case-assignment-page, #client-credentials .no-print { display: none !important; }
         #client-credentials {
             position: static;
             width: auto;
@@ -28,7 +28,7 @@
 
 <dialog id="client-credentials" aria-labelledby="client-credentials-title">
     <h1 id="client-credentials-title" class="text-xl font-bold">MSWDO Client Login Slip</h1>
-    <p class="no-print mt-2 text-sm text-slate-600">Print this slip for the client before closing. You are still signed in as a social worker.</p>
+    <p class="no-print mt-2 text-sm text-slate-600">Print this slip for the client before closing.</p>
 
     <dl class="my-4 space-y-3 rounded-lg border border-slate-200 p-4">
         <div>

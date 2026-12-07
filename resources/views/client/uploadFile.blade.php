@@ -105,6 +105,39 @@
                     </ul>
                 @endif
 
+                <div id="document-requests" class="mb-6 scroll-mt-4">
+                    <h4 class="font-semibold text-blue-950">Document Requests</h4>
+                    <ul class="mt-2 space-y-3">
+                        @forelse($documentRequests as $documentRequest)
+                            <li class="rounded-lg border border-slate-200 p-4">
+                                <p class="text-sm text-slate-600">Case {{ $documentRequest->case_number }}</p>
+                                <p class="font-semibold text-slate-800">{{ $documentRequest->title }}</p>
+                                @if($documentRequest->instructions)
+                                    <p class="mt-1 whitespace-pre-wrap wrap-anywhere text-sm text-slate-700">{{ $documentRequest->instructions }}</p>
+                                @endif
+                                @if($documentRequest->submitted_document)
+                                    <p class="mt-2 text-sm text-green-800">Submitted</p>
+                                @else
+                                    <form action="{{ route('client.uploadFile.store') }}" method="POST" enctype="multipart/form-data"
+                                        class="mt-3 flex flex-wrap items-end gap-3">
+                                        @csrf
+                                        <input type="hidden" name="case_id" value="{{ $documentRequest->vawc_intake_id }}">
+                                        <input type="hidden" name="document_request_id" value="{{ $documentRequest->id }}">
+                                        <div>
+                                            <label for="document-request-{{ $documentRequest->id }}" class="mb-1 block text-sm font-semibold">File (PDF, JPG, or PNG, up to 10 MB)</label>
+                                            <input id="document-request-{{ $documentRequest->id }}" type="file" name="document"
+                                                accept=".pdf,.jpg,.jpeg,.png" required class="block max-w-full text-sm">
+                                        </div>
+                                        <button type="submit" class="rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white">Submit Requested File</button>
+                                    </form>
+                                @endif
+                            </li>
+                        @empty
+                            <li class="text-sm text-slate-600">You have no document requests.</li>
+                        @endforelse
+                    </ul>
+                </div>
+
                 @if($cases->isEmpty())
                     <p class="text-sm text-slate-600">A case must be linked to your account before you can upload documents.</p>
                 @else

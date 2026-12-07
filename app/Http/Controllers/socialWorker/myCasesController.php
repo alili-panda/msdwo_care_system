@@ -4,6 +4,8 @@ namespace App\Http\Controllers\socialWorker;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
@@ -11,15 +13,25 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class myCasesController extends Controller
 {
+    private const REFERRAL_AGENCIES = [
+        'Municipal Health Office',
+        'DSWD',
+        'PNP Women and Children Protection Desk',
+    ];
+
     public function index(Request $request)
     {
+        abort_unless($request->user()?->role === 'social_worker', 403);
+
         $cases = DB::table('vawc_intakes as i')
             ->leftJoin('vawc_victim_survivors as v', 'v.vawc_intake_id', '=', 'i.id')
-            ->where('i.created_by', $request->user()->id)
+            ->whereRaw('COALESCE(i.assigned_worker_id, i.created_by) = ?', [$request->user()->id])
             ->select('i.id', 'i.case_number', 'i.referred_admitted_date', 'i.status', 'v.given_name', 'v.last_name')
             ->orderByDesc('i.id')->paginate(10);
 
@@ -34,15 +46,49 @@ class myCasesController extends Controller
             ->header('Cache-Control', 'no-store, private');
     }
 
-    public function create()
+    public function create(Request $request): View
     {
-        return view('social-worker.cases.create');
+        $isAdminIntake = $request->routeIs('admin.cases.create');
+        abort_unless($request->user()?->role === ($isAdminIntake ? 'admin' : 'social_worker'), 403);
+
+        $workers = $isAdminIntake
+            ? DB::table('users')->where('role', 'social_worker')->orderBy('name')->get(['id', 'name'])
+            : collect();
+
+        return view('social-worker.cases.create', [
+            'isAdminIntake' => $isAdminIntake,
+            'workers' => $workers,
+            'referralAgencies' => self::REFERRAL_AGENCIES,
+        ]);
     }
 
-    private function ownedCase(Request $request, int $case)
+    public function clientEmails(Request $request): JsonResponse
     {
+        $user = $request->user();
+        abort_unless(in_array($user?->role, ['admin', 'social_worker'], true), 403);
+
+        $search = $request->string('search')->trim()->lower()->limit(255, '')->toString();
+        $pattern = strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']);
+        $emails = DB::table('users')
+            ->where('role', 'client')
+            ->when($user->role === 'social_worker', fn ($query) => $query->whereExists(fn ($cases) => $cases
+                ->selectRaw('1')->from('vawc_intakes')->whereColumn('client_user_id', 'users.id')
+                ->whereRaw('COALESCE(assigned_worker_id, created_by) = ?', [$user->id])))
+            ->when($search !== '', fn ($query) => $query->whereRaw("LOWER(email) LIKE ? ESCAPE '!'", ['%'.$pattern.'%']))
+            ->orderBy('email')
+            ->limit(15)
+            ->pluck('email');
+
+        return response()->json($emails)->header('Cache-Control', 'no-store, private');
+    }
+
+    private function ownedCase(Request $request, int $case, bool $lockForUpdate = false): object
+    {
+        abort_unless($request->user()?->role === 'social_worker', 403);
+
         return DB::table('vawc_intakes')->where('id', $case)
-            ->where('created_by', $request->user()->id)->firstOrFail();
+            ->whereRaw('COALESCE(assigned_worker_id, created_by) = ?', [$request->user()->id])
+            ->when($lockForUpdate, fn ($query) => $query->lockForUpdate())->firstOrFail();
     }
 
     public function edit(Request $request, int $case)
@@ -60,8 +106,56 @@ class myCasesController extends Controller
         $clientDocuments = $request->user()->role === 'social_worker'
             ? Storage::disk('local')->files("vawc/client-documents/{$intake->id}")
             : [];
+        $documentRequests = DB::table('case_document_requests')->where('vawc_intake_id', $intake->id)
+            ->where('client_user_id', $intake->client_user_id)->latest('id')->get();
 
-        return view('social-worker.cases.create', compact('caseValues', 'intake', 'clientDocuments'));
+        return view('social-worker.cases.create', compact('caseValues', 'intake', 'clientDocuments', 'documentRequests'));
+    }
+
+    public function requestDocument(Request $request, int $case): RedirectResponse
+    {
+        $this->ownedCase($request, $case);
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:150'],
+            'instructions' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        DB::transaction(function () use ($request, $case, $data): void {
+            $intake = $this->ownedCase($request, $case, lockForUpdate: true);
+            $client = DB::table('users')->where('id', $intake->client_user_id)->lockForUpdate()->first();
+            if ($client?->role !== 'client') {
+                throw ValidationException::withMessages(['title' => 'Link a client account to this case before requesting a document.']);
+            }
+
+            DB::table('case_document_requests')->insert([
+                'vawc_intake_id' => $intake->id,
+                'client_user_id' => $client->id,
+                'requested_by' => $request->user()->id,
+                'title' => $data['title'],
+                'instructions' => $data['instructions'] ?? null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        return redirect()->route('social-worker.cases.edit', $case)->withFragment('client-documents')
+            ->with('document_request_success', 'Document request sent to the client portal.');
+    }
+
+    public function downloadRequestedDocument(Request $request, int $case, int $documentRequest): StreamedResponse
+    {
+        $intake = $this->ownedCase($request, $case);
+        $submission = DB::table('case_document_requests')->where('id', $documentRequest)
+            ->where('vawc_intake_id', $intake->id)->where('client_user_id', $intake->client_user_id)
+            ->whereNotNull('submitted_document')->firstOrFail();
+
+        $disk = Storage::disk('local');
+        $path = "vawc/client-document-requests/{$submission->id}/{$submission->submitted_document}";
+        abort_unless($disk->exists($path), 404);
+
+        return $disk->download($path, Str::after($submission->submitted_document, '_'), [
+            'Cache-Control' => 'no-store, private',
+        ]);
     }
 
     public function downloadDocument(Request $request, int $case, string $document): StreamedResponse
@@ -85,8 +179,11 @@ class myCasesController extends Controller
         return $this->persist($request, $case);
     }
 
-    public function store(Request $request)
+    public function store(Request $request): \Illuminate\Http\RedirectResponse
     {
+        $isAdminIntake = $request->routeIs('admin.cases.store');
+        abort_unless($request->user()?->role === ($isAdminIntake ? 'admin' : 'social_worker'), 403);
+
         return $this->persist($request);
     }
 
@@ -95,8 +192,13 @@ class myCasesController extends Controller
         if (is_string($request->input('client_email'))) {
             $request->merge(['client_email' => strtolower(trim($request->input('client_email')))]);
         }
-        $linkedUser = $case !== null ? $this->ownedCase($request, $case)->client_user_id : null;
-        $rules = ['client_email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($linkedUser)], 'status' => ['required', Rule::in(['pending', 'in_progress', 'referred', 'resolved', 'closed'])], 'client_status_note' => ['nullable', 'string', 'max:5000'], 'family' => ['nullable', 'array', 'max:10'], 'family.*' => ['array']];
+        $isAdminIntake = $request->routeIs('admin.cases.store');
+        $rules = ['client_email' => ['required', 'email', 'max:255'], 'status' => ['required', Rule::in(['pending', 'in_progress', 'referred', 'resolved', 'closed'])], 'client_status_note' => ['nullable', 'string', 'max:5000'], 'family' => ['nullable', 'array', 'max:10'], 'family.*' => ['array']];
+        if ($isAdminIntake) {
+            $rules['social_worker_id'] = ['required', 'integer', Rule::exists('users', 'id')->where('role', 'social_worker')];
+            $rules['receiving_agency'] = ['nullable', 'string', Rule::in(self::REFERRAL_AGENCIES)];
+            $rules['referral_date'] = ['nullable', 'date_format:Y-m-d'];
+        }
         $fields = collect(config('vawc.sections'))->flatten(1)
             ->reject(fn ($field) => $field['name'] === 'email')->all();
         foreach ($fields as $field) {
@@ -142,7 +244,8 @@ class myCasesController extends Controller
                     unset($data[$field['name']]);
                 }
             }
-            DB::transaction(function () use ($data, $fields, $request, $case, &$issuedCredentials) {
+            DB::transaction(function () use ($data, $fields, $request, $case, $isAdminIntake, &$issuedCredentials) {
+                $issuedCredentials = null;
                 $now = now();
                 $intakeKeys = collect($fields)->pluck('name')->filter(fn ($name) => ! str_contains($name, '.'))->all();
                 $intake = Arr::only($data, $intakeKeys);
@@ -153,26 +256,31 @@ class myCasesController extends Controller
                 }
                 if ($case !== null) {
                     $existing = DB::table('vawc_intakes')->where('id', $case)
-                        ->where('created_by', $request->user()->id)->lockForUpdate()->firstOrFail();
+                        ->whereRaw('COALESCE(assigned_worker_id, created_by) = ?', [$request->user()->id])
+                        ->lockForUpdate()->firstOrFail();
                     $id = $existing->id;
                     DB::table('vawc_intakes')->where('id', $id)->update(array_merge($intake, ['updated_at' => $now]));
                 } else {
+                    $workerId = $request->user()->id;
+                    if ($isAdminIntake) {
+                        $worker = DB::table('users')->where('id', $data['social_worker_id'])->lockForUpdate()->first();
+                        if ($worker?->role !== 'social_worker') {
+                            throw ValidationException::withMessages(['social_worker_id' => 'Select a valid social worker.']);
+                        }
+                        $workerId = $worker->id;
+                    }
                     $id = DB::table('vawc_intakes')->insertGetId(array_merge($intake, [
                         'created_by' => $request->user()->id, 'created_at' => $now, 'updated_at' => $now,
+                        'assigned_worker_id' => $workerId, 'assignment_date' => $now->toDateString(),
                     ]));
                 }
-                $email = strtolower(trim($data['client_email']));
+                $email = $data['client_email'];
                 $name = trim(($data['victim']['given_name'] ?? '').' '.($data['victim']['last_name'] ?? ''));
-                $clientId = $case !== null ? $existing->client_user_id : null;
-                if ($clientId) {
-                    $client = DB::table('users')->where('id', $clientId)->where('role', 'client')->lockForUpdate()->first();
-                    abort_unless($client, 422, 'The linked account is not a client account.');
-                    $changes = ['name' => $name, 'email' => $email, 'updated_at' => $now];
-                    if ($client->email !== $email) {
-                        $changes['email_verified_at'] = null;
-                    }
-                    DB::table('users')->where('id', $clientId)->update($changes);
-                } else {
+                $client = User::where('email', $email)->lockForUpdate()->first();
+                if ($client && $client->role !== 'client') {
+                    throw ValidationException::withMessages(['client_email' => 'Use a client email address. This email belongs to a staff account.']);
+                }
+                if (! $client) {
                     $password = Str::random(16);
                     $client = new User;
                     $client->forceFill([
@@ -180,12 +288,25 @@ class myCasesController extends Controller
                         'password' => $password, 'must_change_password' => true,
                         'temporary_password_expires_at' => $now->copy()->addDays(7),
                     ])->save();
-                    $clientId = $client->id;
                     $issuedCredentials = ['case_id' => $id, 'name' => $name, 'email' => $email,
                         'password' => Crypt::encryptString($password), 'expires' => $now->copy()->addDays(7)->toDateTimeString()];
                 }
+                $status = $data['status'];
+                if ($isAdminIntake && isset($data['receiving_agency'])) {
+                    DB::table('case_referrals')->insert([
+                        'vawc_intake_id' => $id,
+                        'receiving_agency' => $data['receiving_agency'],
+                        'referral_date' => $data['referral_date'] ?? $now->toDateString(),
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                    if (in_array($status, ['pending', 'in_progress'], true)) {
+                        $status = 'referred';
+                    }
+                }
+
                 DB::table('vawc_intakes')->where('id', $id)->update([
-                    'client_user_id' => $clientId, 'status' => $data['status'],
+                    'client_user_id' => $client->id, 'status' => $status,
                     'client_status_note' => $data['client_status_note'] ?? null,
                 ]);
                 foreach (['victim' => 'vawc_victim_survivors', 'perpetrator' => 'vawc_perpetrators'] as $group => $table) {
@@ -214,12 +335,12 @@ class myCasesController extends Controller
                         'vawc_intake_id' => $id, 'position' => $index + 1, 'created_at' => $now, 'updated_at' => $now,
                     ]));
                 }
-            });
+            }, attempts: 3);
         } catch (\Throwable $exception) {
             Storage::disk('local')->delete($paths);
             throw $exception;
         }
-        $redirect = redirect()->route('social-worker.cases.index')
+        $redirect = redirect()->route($isAdminIntake ? 'admin.caseAssignment' : 'social-worker.cases.index')
             ->with('success', $case !== null ? 'Case updated successfully.' : 'Case created successfully.');
 
         return $issuedCredentials ? $redirect->with('client_credentials', $issuedCredentials) : $redirect;

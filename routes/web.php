@@ -50,9 +50,19 @@ Route::get('/admin/caseMonitoring', [caseMonitoringController::class, 'index'])
 
 Route::get('/admin/caseAssignment', [caseAssignmentController::class, 'index'])
 ->name('admin.caseAssignment');
+Route::post('/admin/caseAssignment', [caseAssignmentController::class, 'store'])
+    ->name('admin.caseAssignment.store');
+Route::get('/admin/caseAssignment/create', [myCasesController::class, 'create'])
+    ->name('admin.cases.create');
+Route::post('/admin/caseAssignment/cases', [myCasesController::class, 'store'])
+    ->name('admin.cases.store');
+Route::get('/cases/client-emails', [myCasesController::class, 'clientEmails'])
+    ->name('cases.client-emails');
 
 Route::get('/admin/referral', [referralController::class, 'index'])
 ->name('admin.referral');
+Route::patch('/admin/referral/{referral}', [referralController::class, 'update'])
+    ->whereNumber('referral')->name('admin.referral.update');
 
 Route::get('/admin/reports', [CaseStatusReportController::class, 'admin'])
 ->name('admin.reports');
@@ -73,6 +83,10 @@ Route::get('/social-worker/myCases/{case}/documents/{document}', [myCasesControl
     ->whereNumber('case')
     ->where('document', '[a-f0-9-]{36}_[a-z0-9-]+\.(?:pdf|jpe?g|png)')
     ->name('social-worker.cases.documents.download');
+Route::post('/social-worker/myCases/{case}/document-requests', [myCasesController::class, 'requestDocument'])
+    ->whereNumber('case')->name('social-worker.cases.document-requests.store');
+Route::get('/social-worker/myCases/{case}/document-requests/{documentRequest}', [myCasesController::class, 'downloadRequestedDocument'])
+    ->whereNumber(['case', 'documentRequest'])->name('social-worker.cases.document-requests.download');
 Route::put('/{case}', [myCasesController::class, 'update'])->whereNumber('case')->name('social-worker.cases.update');
 
 Route::get('/social-worker/referralManagement', [referralManagementController::class, 'index'])

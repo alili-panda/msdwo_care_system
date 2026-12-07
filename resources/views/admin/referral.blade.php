@@ -32,28 +32,28 @@
             {{-- Total Referrals --}}
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <p class="text-sm text-slate-500">Total Referrals</p>
-                <h2 class="text-3xl font-extrabold text-slate-800 mt-2">86</h2>
+                <h2 class="text-3xl font-extrabold text-slate-800 mt-2">{{ $counts->sum() }}</h2>
                 <p class="text-xs text-slate-400 mt-2">All recorded referrals</p>
             </div>
 
             {{-- Pending --}}
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <p class="text-sm text-slate-500">Pending</p>
-                <h2 class="text-3xl font-extrabold text-amber-600 mt-2">15</h2>
+                <h2 class="text-3xl font-extrabold text-amber-600 mt-2">{{ $counts->get('pending', 0) }}</h2>
                 <p class="text-xs text-slate-400 mt-2">Awaiting response</p>
             </div>
 
             {{-- In Progress --}}
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <p class="text-sm text-slate-500">In Progress</p>
-                <h2 class="text-3xl font-extrabold text-blue-600 mt-2">24</h2>
+                <h2 class="text-3xl font-extrabold text-blue-600 mt-2">{{ $counts->get('in_progress', 0) }}</h2>
                 <p class="text-xs text-slate-400 mt-2">Being processed</p>
             </div>
 
             {{-- Completed --}}
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <p class="text-sm text-slate-500">Completed</p>
-                <h2 class="text-3xl font-extrabold text-green-600 mt-2">47</h2>
+                <h2 class="text-3xl font-extrabold text-green-600 mt-2">{{ $counts->get('completed', 0) }}</h2>
                 <p class="text-xs text-slate-400 mt-2">Successfully completed</p>
             </div>
 
@@ -73,14 +73,21 @@
                     View and monitor referrals and their current progress.
                 </p>
 
+                @if(session('success'))
+                    <p role="status" class="mt-4 text-sm text-green-700">{{ session('success') }}</p>
+                @endif
+                @error('referral_status')
+                    <p role="alert" class="mt-4 text-sm text-red-700">{{ $message }}</p>
+                @enderror
+
                 {{-- SEARCH AND FILTER --}}
-                <form method="GET" action="{{ url('/admin/referral') }}"
+                <form method="GET" action="{{ route('admin.referral') }}"
                     class="flex flex-col md:flex-row gap-3 mt-5">
 
                     <input
                         type="text"
                         name="search"
-                        value="{{ request('search') }}"
+                        value="{{ $search }}"
                         placeholder="Search referral ID, case ID, or agency..."
                         class="flex-1 border border-slate-300 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500">
 
@@ -88,10 +95,9 @@
                         class="border border-slate-300 rounded-lg px-4 py-2.5 text-sm">
 
                         <option value="">All Status</option>
-                        <option value="Pending" @selected(request('status') == 'Pending')>Pending</option>
-                        <option value="In Progress" @selected(request('status') == 'In Progress')>In Progress</option>
-                        <option value="Completed" @selected(request('status') == 'Completed')>Completed</option>
-                        <option value="Declined" @selected(request('status') == 'Declined')>Declined</option>
+                        @foreach($statuses as $key => $label)
+                            <option value="{{ $key }}" @selected($status === $key)>{{ $label }}</option>
+                        @endforeach
 
                     </select>
 
@@ -123,80 +129,43 @@
 
                     <tbody class="divide-y divide-slate-100">
 
-                        @php
-                            $referrals = [
-                                [
-                                    'id' => 'REF-001',
-                                    'case' => 'CASE-001',
-                                    'agency' => 'Municipal Health Office',
-                                    'date' => 'Nov 10, 2026',
-                                    'worker' => 'Social Worker 1',
-                                    'status' => 'In Progress'
-                                ],
-                                [
-                                    'id' => 'REF-002',
-                                    'case' => 'CASE-002',
-                                    'agency' => 'DSWD',
-                                    'date' => 'Nov 12, 2026',
-                                    'worker' => 'Social Worker 2',
-                                    'status' => 'Pending'
-                                ],
-                                [
-                                    'id' => 'REF-003',
-                                    'case' => 'CASE-003',
-                                    'agency' => 'Municipal Health Office',
-                                    'date' => 'Nov 15, 2026',
-                                    'worker' => 'Social Worker 1',
-                                    'status' => 'Completed'
-                                ],
-                                [
-                                    'id' => 'REF-004',
-                                    'case' => 'CASE-004',
-                                    'agency' => 'PNP Women and Children Protection Desk',
-                                    'date' => 'Nov 18, 2026',
-                                    'worker' => 'Social Worker 2',
-                                    'status' => 'Declined'
-                                ],
-                            ];
-                        @endphp
-
-                        @foreach($referrals as $referral)
+                        @forelse($referrals as $referral)
 
                             <tr class="hover:bg-slate-50 transition">
 
                                 <td class="px-6 py-4 font-semibold text-blue-950">
-                                    {{ $referral['id'] }}
+                                    {{ sprintf('REF-%03d', $referral->id) }}
                                 </td>
 
                                 <td class="px-6 py-4 text-slate-700">
-                                    {{ $referral['case'] }}
+                                    {{ $referral->case_number }}
                                 </td>
 
                                 <td class="px-6 py-4 text-slate-600">
-                                    {{ $referral['agency'] }}
+                                    {{ $referral->receiving_agency }}
                                 </td>
 
                                 <td class="px-6 py-4 text-slate-600">
-                                    {{ $referral['date'] }}
+                                    {{ \Illuminate\Support\Carbon::parse($referral->referral_date)->format("M d, Y") }}
                                 </td>
 
                                 <td class="px-6 py-4 text-slate-600">
-                                    {{ $referral['worker'] }}
+                                    {{ $referral->worker_name ?? 'Unassigned' }}
                                 </td>
 
                                 <td class="px-6 py-4">
 
-                                    @if($referral['status'] == 'Pending')
+                                    @if($referral->status === 'pending')
                                         <span class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
                                             Pending
                                         </span>
 
-                                    @elseif($referral['status'] == 'In Progress')
+                                    @elseif($referral->status === 'in_progress')
                                         <span class="px-3 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">
                                             In Progress
                                         </span>
 
-                                    @elseif($referral['status'] == 'Completed')
+                                    @elseif($referral->status === 'completed')
                                         <span class="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">
                                             Completed
                                         </span>
@@ -210,11 +179,19 @@
                                 </td>
 
                                 <td class="px-6 py-4 text-center">
-                                    <button type="button"
-                                        onclick="alert('Referral details will be connected to the database in the next development stage.')"
-                                        class="text-blue-700 font-semibold hover:text-blue-900">
-                                        View Details
-                                    </button>
+                                    <details>
+                                        <summary class="cursor-pointer text-blue-700 font-semibold hover:text-blue-900">View Details</summary>
+                                        <form method="POST" action="{{ route('admin.referral.update', $referral->id) }}" class="mt-2 flex flex-wrap items-center justify-center gap-2">
+                                            @csrf
+                                            @method('PATCH')
+                                            <select name="referral_status" aria-label="Referral status" class="rounded-lg border border-slate-300 px-2 py-1 text-sm">
+                                                @foreach($statuses as $key => $label)
+                                                    <option value="{{ $key }}" @selected($referral->status === $key)>{{ $label }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="submit" class="font-semibold text-blue-700 hover:text-blue-900">Save Status</button>
+                                        </form>
+                                    </details>
                                 </td>
 
                             </tr>
@@ -231,25 +208,10 @@
             <div class="px-6 py-4 border-t border-slate-200 flex justify-between items-center">
 
                 <p class="text-xs text-slate-500">
-                    Showing 4 sample referral records
+                    Showing {{ $referrals->count() }} of {{ $referrals->total() }} referral records
                 </p>
 
-                <div class="flex gap-2">
-                    <button type="button"
-                        class="px-3 py-2 text-xs border rounded-lg text-slate-400">
-                        Previous
-                    </button>
-
-                    <button type="button"
-                        class="px-3 py-2 text-xs bg-blue-950 text-white rounded-lg">
-                        1
-                    </button>
-
-                    <button type="button"
-                        class="px-3 py-2 text-xs border rounded-lg text-slate-400">
-                        Next
-                    </button>
-                </div>
+                {{ $referrals->links() }}
 
             </div>
 

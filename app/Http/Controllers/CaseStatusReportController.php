@@ -55,7 +55,7 @@ class CaseStatusReportController extends Controller
         $dateTo = $filters['date_to'] ?? null;
 
         $cases = DB::table('vawc_intakes')
-            ->when($workerId !== null, fn ($query) => $query->where('created_by', $workerId))
+            ->when($workerId !== null, fn ($query) => $query->whereRaw('COALESCE(assigned_worker_id, created_by) = ?', [$workerId]))
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when($dateFrom, fn ($query) => $query->where('referred_admitted_date', '>=', $dateFrom))
             ->when($dateTo, fn ($query) => $query->where('referred_admitted_date', '<=', $dateTo))

@@ -14,7 +14,7 @@ class referralManagementController extends Controller
         $worker = $request->user();
         abort_unless($worker?->role === 'social_worker', 403);
 
-        $cases = DB::table('vawc_intakes')->where('created_by', $worker->id)
+        $cases = DB::table('vawc_intakes')->whereRaw('COALESCE(assigned_worker_id, created_by) = ?', [$worker->id])
             ->where('status', 'referred')->orderByDesc('id')
             ->paginate(15, ['id', 'case_number', 'referred_admitted_date', 'referring_party']);
 

@@ -1,6 +1,64 @@
+<style>
+    #social-worker-mobile-bar, #social-worker-menu-backdrop { display: none; }
+
+    @media screen and (width < 64rem) {
+        body:has(#social-worker-mobile-bar) { padding-top: 3.5rem; }
+
+        #social-worker-mobile-bar {
+            display: flex;
+            align-items: center;
+            position: fixed;
+            inset: 0 0 auto;
+            height: 3.5rem;
+            padding-inline: 1rem;
+            background: #172554;
+            color: white;
+            z-index: 50;
+        }
+
+        #social-worker-menu-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: .5rem;
+            min-height: 2.75rem;
+            padding-inline: .5rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        #social-worker-sidebar {
+            display: none;
+            position: fixed;
+            inset: 3.5rem auto 0 0;
+            width: min(16rem, 100%);
+            min-height: 0;
+            overflow-y: auto;
+            z-index: 40;
+        }
+
+        #social-worker-sidebar[data-open] { display: flex; }
+
+        #social-worker-menu-backdrop:not([hidden]) {
+            display: block;
+            position: fixed;
+            inset: 3.5rem 0 0;
+            background: rgb(0 0 0 / 40%);
+            z-index: 39;
+        }
+    }
+</style>
+
+<div id="social-worker-mobile-bar">
+    <button id="social-worker-menu-toggle" type="button" aria-expanded="false" aria-controls="social-worker-sidebar">
+        <span aria-hidden="true" data-menu-icon class="text-xl leading-none">☰</span>
+        <span data-menu-label>Menu</span>
+    </button>
+</div>
+<div id="social-worker-menu-backdrop" aria-hidden="true" hidden></div>
 
 <!-- SIDEBAR -->
-<aside class="w-64 bg-blue-950 text-white flex flex-col min-h-screen">
+<aside id="social-worker-sidebar"
+    class="w-64 bg-blue-950 text-white flex flex-col min-h-screen">
 
     {{-- Logo and System Name --}}
     <div class="px-6 py-6 border-b border-blue-900">
@@ -85,3 +143,37 @@
     </div>
 
 </aside>
+
+<script>
+    (() => {
+        const toggle = document.getElementById('social-worker-menu-toggle');
+        const icon = toggle.querySelector('[data-menu-icon]');
+        const label = toggle.querySelector('[data-menu-label]');
+        const sidebar = document.getElementById('social-worker-sidebar');
+        const backdrop = document.getElementById('social-worker-menu-backdrop');
+        const desktop = window.matchMedia('(min-width: 64rem)');
+
+        function setOpen(open, restoreFocus = false) {
+            toggle.setAttribute('aria-expanded', String(open));
+            icon.textContent = open ? '×' : '☰';
+            label.textContent = open ? 'Close menu' : 'Menu';
+            sidebar.toggleAttribute('data-open', open);
+            backdrop.hidden = !open;
+
+            if (open) {
+                sidebar.querySelector('a').focus();
+            } else if (restoreFocus) {
+                toggle.focus();
+            }
+        }
+
+        toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true', true));
+        backdrop.addEventListener('click', () => setOpen(false, true));
+        desktop.addEventListener('change', () => setOpen(false));
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+                setOpen(false, true);
+            }
+        });
+    })();
+</script>
