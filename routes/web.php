@@ -67,8 +67,12 @@ Route::patch('/admin/referral/{referral}', [referralController::class, 'update']
 Route::get('/admin/reports', [CaseStatusReportController::class, 'admin'])
 ->name('admin.reports');
 
-Route::get('/admin/activityLogs', [activityLogsController::class, 'index'])
-->name('admin.activityLogs');
+// Route::get('/admin/activityLogs', [activityLogsController::class, 'index'])
+// ->name('admin.activityLogs');
+
+Route::get('/admin/activityLogs',
+    [activityLogsController::class, 'index']
+)->name('admin.activityLogs');
 
 
 
