@@ -60,7 +60,7 @@
                         </a>
                     </li>
                 @empty
-                    <li class="text-sm text-slate-600">The client hasn’t uploaded any documents for this case yet.</li>
+                    <li class="text-sm text-slate-600">No additional files have been uploaded.</li>
                 @endforelse
             </ul>
         </section>

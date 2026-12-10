@@ -105,39 +105,6 @@
                     </ul>
                 @endif
 
-                <div id="document-requests" class="mb-6 scroll-mt-4">
-                    <h4 class="font-semibold text-blue-950">Document Requests</h4>
-                    <ul class="mt-2 space-y-3">
-                        @forelse($documentRequests as $documentRequest)
-                            <li class="rounded-lg border border-slate-200 p-4">
-                                <p class="text-sm text-slate-600">Case {{ $documentRequest->case_number }}</p>
-                                <p class="font-semibold text-slate-800">{{ $documentRequest->title }}</p>
-                                @if($documentRequest->instructions)
-                                    <p class="mt-1 whitespace-pre-wrap wrap-anywhere text-sm text-slate-700">{{ $documentRequest->instructions }}</p>
-                                @endif
-                                @if($documentRequest->submitted_document)
-                                    <p class="mt-2 text-sm text-green-800">Submitted</p>
-                                @else
-                                    <form action="{{ route('client.uploadFile.store') }}" method="POST" enctype="multipart/form-data"
-                                        class="mt-3 flex flex-wrap items-end gap-3">
-                                        @csrf
-                                        <input type="hidden" name="case_id" value="{{ $documentRequest->vawc_intake_id }}">
-                                        <input type="hidden" name="document_request_id" value="{{ $documentRequest->id }}">
-                                        <div>
-                                            <label for="document-request-{{ $documentRequest->id }}" class="mb-1 block text-sm font-semibold">File (PDF, JPG, or PNG, up to 10 MB)</label>
-                                            <input id="document-request-{{ $documentRequest->id }}" type="file" name="document"
-                                                accept=".pdf,.jpg,.jpeg,.png" required class="block max-w-full text-sm">
-                                        </div>
-                                        <button type="submit" class="rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white">Submit Requested File</button>
-                                    </form>
-                                @endif
-                            </li>
-                        @empty
-                            <li class="text-sm text-slate-600">You have no document requests.</li>
-                        @endforelse
-                    </ul>
-                </div>
-
                 @if($cases->isEmpty())
                     <p class="text-sm text-slate-600">A case must be linked to your account before you can upload documents.</p>
                 @else
@@ -196,30 +163,59 @@
 
                 </form>
 
+                <div id="uploaded-documents" class="scroll-mt-4">
                 @foreach($cases as $case)
                     @if($case->documents->isNotEmpty())
                         <h4 class="mt-6 font-semibold text-blue-950">Uploaded for case {{ $case->case_number }}</h4>
-                        <ul class="mt-2 list-disc pl-5 text-sm text-slate-700">
+                        <ul class="mt-2 space-y-3">
                             @foreach($case->documents as $document)
-                                <li class="mb-2">
-                                    <form action="{{ route('client.uploadFile.destroy', [$case->id, $document]) }}" method="POST"
-                                        onsubmit="return confirm('Remove this document from your case?');"
-                                        class="flex flex-wrap items-center gap-3">
-                                        @csrf
-                                        @method('DELETE')
-                                        @php($documentName = \Illuminate\Support\Str::after($document, '_'))
-                                        <span class="break-all">{{ $documentName }}</span>
-                                        <button type="submit" aria-label="Remove {{ $documentName }}"
-                                            class="rounded-lg border border-red-200 px-3 py-1 font-semibold text-red-700 hover:bg-red-50">
-                                            Remove
-                                        </button>
-                                    </form>
+                                <li class="rounded-lg border border-slate-200 p-4">
+                                    @php($documentName = \Illuminate\Support\Str::after($document, '_'))
+                                    <p class="text-sm text-slate-600">Case {{ $case->case_number }}</p>
+                                    <p class="wrap-anywhere font-semibold text-slate-800">{{ $documentName }}</p>
+                                    @include('client.document-upload-form', [
+                                        'caseId' => $case->id,
+                                        'targetField' => 'replace_document',
+                                        'targetValue' => $document,
+                                        'inputId' => 'uploaded-document-'.$case->id.'-'.$loop->index,
+                                        'buttonLabel' => 'Replace File',
+                                    ])
                                 </li>
                             @endforeach
                         </ul>
                     @endif
                 @endforeach
+                </div>
                 @endif
+
+                <div id="document-requests" class="mt-6 scroll-mt-4">
+                    <h4 class="font-semibold text-blue-950">Document Requests</h4>
+                    <ul class="mt-2 space-y-3">
+                        @forelse($documentRequests as $documentRequest)
+                            <li class="rounded-lg border border-slate-200 p-4">
+                                <p class="text-sm text-slate-600">Case {{ $documentRequest->case_number }}</p>
+                                <p class="font-semibold text-slate-800">{{ $documentRequest->title }}</p>
+                                @if($documentRequest->instructions)
+                                    <p class="mt-1 whitespace-pre-wrap wrap-anywhere text-sm text-slate-700">{{ $documentRequest->instructions }}</p>
+                                @endif
+                                @if($documentRequest->submitted_document)
+                                    <p class="mt-2 wrap-anywhere text-sm text-green-800">
+                                        Submitted file <span class="font-semibold">{{ \Illuminate\Support\Str::after($documentRequest->submitted_document, '_') }}</span>
+                                    </p>
+                                @endif
+                                @include('client.document-upload-form', [
+                                    'caseId' => $documentRequest->vawc_intake_id,
+                                    'targetField' => 'document_request_id',
+                                    'targetValue' => $documentRequest->id,
+                                    'inputId' => 'document-request-'.$documentRequest->id,
+                                    'buttonLabel' => $documentRequest->submitted_document ? 'Replace File' : 'Submit Requested File',
+                                ])
+                            </li>
+                        @empty
+                            <li class="text-sm text-slate-600">You have no document requests.</li>
+                        @endforelse
+                    </ul>
+                </div>
 
             </section>
 

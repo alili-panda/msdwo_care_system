@@ -59,6 +59,7 @@ class uploadFileController extends Controller
         $data = $request->validate([
             'case_id' => ['required', 'integer'],
             'document_request_id' => ['nullable', 'integer'],
+            'replace_document' => ['nullable', 'prohibits:document_request_id', 'string', 'regex:/\A[a-f0-9-]{36}_[a-z0-9-]+\.(?:pdf|jpe?g|png)\z/'],
             'document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ], [
             'document.max' => 'Choose a file no larger than 10 MB.',
@@ -77,23 +78,22 @@ class uploadFileController extends Controller
         if (isset($data['document_request_id'])) {
             $path = null;
             try {
-                DB::transaction(function () use ($case, $client, $data, $document, $filename, &$path): void {
+                $previousPath = DB::transaction(function () use ($case, $client, $data, $document, $filename, &$path): ?string {
                     DB::table('vawc_intakes')->where('id', $case->id)
                         ->where('client_user_id', $client->id)->lockForUpdate()->firstOrFail();
                     $submission = DB::table('case_document_requests')->where('id', $data['document_request_id'])
                         ->where('vawc_intake_id', $case->id)->where('client_user_id', $client->id)
                         ->lockForUpdate()->firstOrFail();
-                    if ($submission->submitted_document !== null) {
-                        throw ValidationException::withMessages(['document' => 'A file has already been submitted for this request.']);
-                    }
-
-                    $path = $document->storeAs("vawc/client-document-requests/{$submission->id}", $filename, 'local');
+                    $directory = "vawc/client-document-requests/{$submission->id}";
+                    $path = $document->storeAs($directory, $filename, 'local');
                     if ($path === false) {
                         throw ValidationException::withMessages(['document' => 'The document could not be saved. Please try again.']);
                     }
 
                     DB::table('case_document_requests')->where('id', $submission->id)
                         ->update(['submitted_document' => $filename, 'updated_at' => now()]);
+
+                    return $submission->submitted_document === null ? null : $directory.'/'.$submission->submitted_document;
                 });
             } catch (\Throwable $exception) {
                 if (is_string($path)) {
@@ -103,11 +103,38 @@ class uploadFileController extends Controller
                 throw $exception;
             }
 
+            if ($previousPath !== null) {
+                Storage::disk('local')->delete($previousPath);
+            }
+
             return redirect()->route('client.uploadFile')->withFragment('document-requests')
-                ->with('success', 'Requested document submitted successfully.');
+                ->with('success', $previousPath === null ? 'Requested document submitted successfully.' : 'Requested document replaced successfully.');
         }
 
-        $path = $document->storeAs("vawc/client-documents/{$case->id}", $filename, 'local');
+        $directory = "vawc/client-documents/{$case->id}";
+        if (isset($data['replace_document'])) {
+            DB::transaction(function () use ($client, $case, $data, $document, $directory, $filename): void {
+                DB::table('vawc_intakes')->where('id', $case->id)
+                    ->where('client_user_id', $client->id)->lockForUpdate()->firstOrFail();
+                $disk = Storage::disk('local');
+                $previousPath = $directory.'/'.$data['replace_document'];
+                abort_unless($disk->exists($previousPath), 404);
+
+                $path = $document->storeAs($directory, $filename, 'local');
+                if ($path === false) {
+                    throw ValidationException::withMessages(['document' => 'The replacement could not be saved. Please try again.']);
+                }
+                if (! $disk->delete($previousPath)) {
+                    $disk->delete($path);
+                    throw ValidationException::withMessages(['document' => 'The existing file could not be replaced. Please try again.']);
+                }
+            });
+
+            return redirect()->route('client.uploadFile', ['case' => $case->id])->withFragment('uploaded-documents')
+                ->with('success', 'Document replaced successfully.');
+        }
+
+        $path = $document->storeAs($directory, $filename, 'local');
 
         if ($path === false) {
             return back()->withInput()->withErrors(['document' => 'The document could not be saved. Please try again.']);
@@ -122,15 +149,17 @@ class uploadFileController extends Controller
         $client = $request->user();
         abort_unless($client?->role === 'client', 403);
 
-        $intake = DB::table('vawc_intakes')
-            ->where('client_user_id', $client->id)
-            ->where('id', $case)
-            ->firstOrFail(['id']);
+        $removed = DB::transaction(function () use ($client, $case, $document): bool {
+            $intake = DB::table('vawc_intakes')->where('client_user_id', $client->id)
+                ->where('id', $case)->lockForUpdate()->firstOrFail(['id']);
+            $disk = Storage::disk('local');
+            $path = "vawc/client-documents/{$intake->id}/{$document}";
 
-        $path = "vawc/client-documents/{$intake->id}/{$document}";
-        $redirect = redirect()->route('client.uploadFile', ['case' => $intake->id]);
+            return $disk->exists($path) && $disk->delete($path);
+        });
+        $redirect = redirect()->route('client.uploadFile', ['case' => $case])->withFragment('uploaded-documents');
 
-        if (! Storage::disk('local')->delete($path)) {
+        if (! $removed) {
             return $redirect->withErrors(['document' => 'The document could not be removed. Please try again.']);
         }
 
